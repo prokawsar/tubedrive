@@ -16,6 +16,9 @@ import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
 import com.tubedrive.R
 import com.tubedrive.ui.MainActivity
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
 
 object Notifications {
     private const val CH_PROGRESS = "uploads"
@@ -73,8 +76,8 @@ object Notifications {
             .setSilent(true)
             .build()
 
-    fun limitReached(context: Context, resumeTime: String) =
-        post(context, ID_ALERT, "Daily YouTube limit reached", "Uploads continue automatically around $resumeTime.")
+    fun limitReached(context: Context, reason: String?, untilMs: Long) =
+        post(context, ID_ALERT, limitTitle(reason), limitMessage(reason, untilMs))
 
     fun needsAttention(context: Context, message: String) =
         post(
@@ -120,4 +123,37 @@ object Notifications {
         Intent(context, NotificationActionReceiver::class.java).setAction(NotificationActionReceiver.ACTION_PAUSE),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+}
+
+/** Which YouTube limit paused uploads (the `reason` from the API error). */
+fun limitTitle(reason: String?): String =
+    if (reason == "uploadLimitExceeded") "YouTube channel upload limit reached" else "Daily YouTube API quota used up"
+
+fun limitMessage(reason: String?, untilMs: Long): String {
+    val resume = "Uploads continue automatically ${resumeWhen(untilMs)}."
+    return if (reason == "uploadLimitExceeded") {
+        "YouTube lets each channel upload only so many videos a day. $resume " +
+            "Verifying your channel at youtube.com/verify can raise the limit."
+    } else {
+        "Your Google Cloud project has used today’s YouTube API quota. $resume"
+    }
+}
+
+/** "around 18:30 today", "tomorrow around 10:25", or "on Thu, 27 Nov around 10:25". */
+fun resumeWhen(untilMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(untilMs))
+    val day = { ms: Long ->
+        Calendar.getInstance().apply {
+            timeInMillis = ms
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+    }
+    val target = day(untilMs)
+    val today = day(nowMs)
+    val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+    return when (target) {
+        today -> "around $time today"
+        tomorrow -> "tomorrow around $time"
+        else -> "on ${android.text.format.DateFormat.format("EEE, d MMM", untilMs)} around $time"
+    }
 }

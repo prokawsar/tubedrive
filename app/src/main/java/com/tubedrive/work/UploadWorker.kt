@@ -23,8 +23,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.io.IOException
-import java.text.DateFormat
-import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -127,9 +125,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
                 g.settings.setLimitPause(until, e.reason)
                 WorkScheduler.scheduleResume(ctx, until)
-                Notifications.limitReached(
-                    ctx, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until)),
-                )
+                Notifications.limitReached(ctx, e.reason, until)
                 return done(ctx, uploaded)
             } catch (e: AccountActionRequiredException) {
                 g.dao.markPending(item.mediaId, null)

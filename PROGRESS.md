@@ -19,6 +19,8 @@ An Android app that automatically uploads new phone videos to the user's **own Y
   - Share target: "Share → TubeDrive" from any gallery (`ShareActivity`, video/* SEND and SEND_MULTIPLE).
   - Same-name rule: a video whose file name is already on YouTube isn't uploaded again. It's marked DONE with `duplicateOf` set and shown as "Already uploaded" with a note.
 - [x] Shared videos jump the queue (2026-11-25, builds; **not yet tested on the phone**): a video shared to TubeDrive uploads before everything else, in the order shared, once the current upload finishes. New `sharedAt` column (DB **v3**, migration `MIGRATION_2_3`). Sharing a video that was already queued moves it to the front too.
+- [x] Video thumbnails and preview (2026-11-25, builds; **not yet tested on the phone**): rows show a real thumbnail; tapping it opens a full-screen preview in the built-in `VideoView` player. No new libraries (the user wants the app kept lightweight). Code: `ui/home/VideoPreview.kt`.
+- [x] Limit messages (2026-11-25): the notification and Home card now say which limit was hit and when uploads resume ("tomorrow around 10:25"). Seen on the phone: after 9 uploads in a day YouTube returned `uploadLimitExceeded`, the **per-channel** daily upload cap, not the project's API quota. Verifying the channel (youtube.com/verify) may raise it.
 - [ ] **Next: test those on the phone** (see the test list in the last session's summary). DB is now v3 (v2 added `manual` and `duplicateOf`, v3 adds `sharedAt`).
 - [ ] End-to-end upload test: record a short video, tap Upload now, check YouTube Studio.
 - [ ] Resume test: turn Wi-Fi off mid-upload, then back on. The upload should continue, not restart.
@@ -51,7 +53,7 @@ An Android app that automatically uploads new phone videos to the user's **own Y
 | Upload | `data/youtube/YouTubeApi.kt` (resumable REST over OkHttp), `Uploader.kt` (8 MB chunks, progress saved after each chunk, title/description/recordingDate) |
 | Settings | `data/settings/SettingsStore.kt` (DataStore) |
 | Background | `work/WorkScheduler.kt` (content-URI trigger, hourly scan, upload, resume-after-limit), `ScanWorker.kt`, `UploadWorker.kt` (foreground service when Android allows it), `Notifications.kt`, `NotificationActionReceiver.kt` (the Pause button) |
-| UI | `ui/MainActivity.kt` (animated root: Setup / Home / Settings), `MainViewModel.kt`, `ui/setup/SetupScreen.kt` (8 steps, animated), `ui/home/HomeScreen.kt`, `ui/home/VideoUi.kt` (VideoRow with actions, UndoBar), `ui/home/VideoListScreen.kt`, `ui/share/ShareActivity.kt` (share dialog + ShareViewModel), `ui/settings/SettingsScreen.kt`, `ui/Components.kt` (Banner, buttons, rows, Bar, TdType, `rich()` for `**bold**`) |
+| UI | `ui/MainActivity.kt` (animated root: Setup / Home / Settings), `MainViewModel.kt`, `ui/setup/SetupScreen.kt` (8 steps, animated), `ui/home/HomeScreen.kt`, `ui/home/VideoUi.kt` (VideoRow with actions, UndoBar), `ui/home/VideoPreview.kt` (thumbnail loader + cache, full-screen preview), `ui/home/VideoListScreen.kt`, `ui/share/ShareActivity.kt` (share dialog + ShareViewModel), `ui/settings/SettingsScreen.kt`, `ui/Components.kt` (Banner, buttons, rows, Bar, TdType, `rich()` for `**bold**`) |
 | Theme | `ui/theme/Theme.kt`: design tokens via `Td.c.<token>` (bg, s1–s4, on, onv, ol, olv, p, pc, ok, okc, wn, wnc, er, erc…), light and dark. `TdIcons.kt`: the design's stroke icons |
 
 ## Design source
@@ -60,7 +62,6 @@ An Android app that automatically uploads new phone videos to the user's **own Y
 - The colour tokens in `Theme.kt` are copied exactly from it.
 - Known deviations from the design:
   - The themed monochrome icon draws the frame as an outline instead of cutting the arrow out of it.
-  - Video rows show a placeholder icon rather than real thumbnails.
 
 ## Toolchain
 Gradle 9.9.1 · AGP 9.5.1 (built-in Kotlin, so no `kotlin-android` plugin; the root `build.gradle.kts` pins KGP through `buildscript`) · Kotlin 2.4.21 · KSP 2.3.14 · Compose BOM 2026.09.00 · compileSdk 37 / targetSdk 36 / minSdk 26 · Room 2.8.5 · WorkManager 2.12.0 · OkHttp 5.5.1. All versions are in `gradle/libs.versions.toml`. The user builds in Android Studio with its bundled JBR 25 and installs the SDK themselves.
@@ -73,7 +74,6 @@ The project is in `~/Desktop/Work` (a macOS-protected folder). If Gradle reports
 3. **Quality and metadata loss.** YouTube re-encodes uploads (shown in the welcome screen's "Good to know" card). GPS/EXIF data is lost; the original filename, capture time and device go into the video description instead.
 
 ## Ideas for later
-- Real video thumbnails in the list (`ContentResolver.loadThumbnail`, API 29+).
 - Optional monthly playlists (needs the `youtube` scope).
 - "Free up space": delete local copies after a confirmed upload (risky, opt-in only).
 - iOS version.

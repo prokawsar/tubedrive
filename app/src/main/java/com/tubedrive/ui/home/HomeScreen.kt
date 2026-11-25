@@ -66,9 +66,9 @@ import com.tubedrive.ui.openUrl
 import com.tubedrive.ui.plural
 import com.tubedrive.ui.theme.Td
 import com.tubedrive.ui.theme.TdIcons
-import java.text.DateFormat
+import com.tubedrive.work.limitMessage
+import com.tubedrive.work.limitTitle
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 private enum class HomeStatus { CaughtUp, Uploading, Queued, Paused, Limit, Action }
@@ -213,8 +213,7 @@ private fun StatusCard(
         HomeStatus.Uploading -> "Uploading" to "${plural(queued, "video")} left."
         HomeStatus.Queued -> "Queued" to "${plural(queued, "video")} waiting for $waitingFor."
         HomeStatus.Paused -> "Paused" to "Automatic uploads are paused."
-        HomeStatus.Limit -> "Daily YouTube limit reached" to
-            "Uploads continue automatically around ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(s.limitPausedUntil))}."
+        HomeStatus.Limit -> limitTitle(s.limitReason) to limitMessage(s.limitReason, s.limitPausedUntil)
         HomeStatus.Action -> "Action needed" to (s.accountIssue ?: "Open settings to fix your account.")
     }
     val anim = tween<Color>(400)
