@@ -67,7 +67,11 @@ import com.tubedrive.ui.plural
 import com.tubedrive.ui.theme.Td
 import com.tubedrive.ui.theme.TdIcons
 import com.tubedrive.work.limitMessage
-import com.tubedrive.work.limitTitle
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.tubedrive.work.LIMIT_TITLE
+import com.tubedrive.work.limitDetails
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -213,7 +217,7 @@ private fun StatusCard(
         HomeStatus.Uploading -> "Uploading" to "${plural(queued, "video")} left."
         HomeStatus.Queued -> "Queued" to "${plural(queued, "video")} waiting for $waitingFor."
         HomeStatus.Paused -> "Paused" to "Automatic uploads are paused."
-        HomeStatus.Limit -> limitTitle(s.limitReason) to limitMessage(s.limitReason, s.limitPausedUntil)
+        HomeStatus.Limit -> LIMIT_TITLE to limitMessage(s.limitPausedUntil)
         HomeStatus.Action -> "Action needed" to (s.accountIssue ?: "Open settings to fix your account.")
     }
     val anim = tween<Color>(400)
@@ -244,8 +248,23 @@ private fun StatusCard(
                 }
             }
             Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = TdType.title, color = fg)
-                Text(message, style = TdType.small, color = fg)
+                if (status == HomeStatus.Limit) {
+                    var showInfo by remember { mutableStateOf(false) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = TdType.title, color = fg, modifier = Modifier.weight(1f, fill = false))
+                        IconButton(onClick = { showInfo = !showInfo }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                TdIcons.Info, contentDescription = if (showInfo) "Hide details" else "Why?",
+                                tint = fg, modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Text(message, style = TdType.small, color = fg)
+                    if (showInfo) Text(limitDetails(s.limitReason), style = TdType.caption, color = fg)
+                } else {
+                    Text(title, style = TdType.title, color = fg)
+                    Text(message, style = TdType.small, color = fg)
+                }
             }
         }
 

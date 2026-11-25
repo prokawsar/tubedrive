@@ -125,7 +125,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
                 g.settings.setLimitPause(until, e.reason)
                 WorkScheduler.scheduleResume(ctx, until)
-                Notifications.limitReached(ctx, e.reason, until)
+                Notifications.limitReached(ctx, until)
                 return done(ctx, uploaded)
             } catch (e: AccountActionRequiredException) {
                 g.dao.markPending(item.mediaId, null)

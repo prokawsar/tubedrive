@@ -76,8 +76,8 @@ object Notifications {
             .setSilent(true)
             .build()
 
-    fun limitReached(context: Context, reason: String?, untilMs: Long) =
-        post(context, ID_ALERT, limitTitle(reason), limitMessage(reason, untilMs))
+    fun limitReached(context: Context, untilMs: Long) =
+        post(context, ID_ALERT, LIMIT_TITLE, limitMessage(untilMs))
 
     fun needsAttention(context: Context, message: String) =
         post(
@@ -125,19 +125,17 @@ object Notifications {
     )
 }
 
-/** Which YouTube limit paused uploads (the `reason` from the API error). */
-fun limitTitle(reason: String?): String =
-    if (reason == "uploadLimitExceeded") "YouTube channel upload limit reached" else "Daily YouTube API quota used up"
+const val LIMIT_TITLE = "Daily YouTube limit reached"
 
-fun limitMessage(reason: String?, untilMs: Long): String {
-    val resume = "Uploads continue automatically ${resumeWhen(untilMs)}."
-    return if (reason == "uploadLimitExceeded") {
-        "YouTube lets each channel upload only so many videos a day. $resume " +
-            "Verifying your channel at youtube.com/verify can raise the limit."
+fun limitMessage(untilMs: Long): String = "Uploads continue automatically ${resumeWhen(untilMs)}."
+
+/** Which limit it was (the `reason` from the API error), shown behind the info icon on Home. */
+fun limitDetails(reason: String?): String =
+    if (reason == "uploadLimitExceeded") {
+        "YouTube limits how many videos each channel can upload per day. TubeDrive waits 24 hours, then carries on with the queue."
     } else {
-        "Your Google Cloud project has used today’s YouTube API quota. $resume"
+        "Your Google Cloud project has used today’s YouTube API quota. It resets at midnight Pacific time."
     }
-}
 
 /** "around 18:30 today", "tomorrow around 10:25", or "on Thu, 27 Nov around 10:25". */
 fun resumeWhen(untilMs: Long, nowMs: Long = System.currentTimeMillis()): String {
