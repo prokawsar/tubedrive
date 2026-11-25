@@ -39,6 +39,7 @@ import com.tubedrive.ui.home.VideoListScreen
 import com.tubedrive.ui.settings.SettingsScreen
 import com.tubedrive.ui.setup.SetupScreen
 import com.tubedrive.ui.theme.Td
+import com.tubedrive.ui.home.VideoPreviewDialog
 import com.tubedrive.ui.theme.TubeDriveTheme
 
 class MainActivity : ComponentActivity() {
@@ -73,6 +74,7 @@ private fun AppRoot(vm: MainViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var list by rememberSaveable { mutableStateOf<VideoFilter?>(null) }
     val removed by vm.removed.collectAsStateWithLifecycle()
+    val preview by vm.preview.collectAsStateWithLifecycle()
     // The list being shown, kept while it slides out after Back.
     var shownList by rememberSaveable { mutableStateOf(VideoFilter.QUEUED) }
     list?.let { if (it != shownList) shownList = it }
@@ -85,6 +87,8 @@ private fun AppRoot(vm: MainViewModel) {
     }
     if (screen == Screen.Settings) BackHandler { showSettings = false }
     if (screen == Screen.List) BackHandler { list = null }
+
+    preview?.let { VideoPreviewDialog(it, onDismiss = { vm.preview(null) }) }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(

@@ -287,6 +287,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         resync(replaceUpload = false)
     }
 
+    private val _preview = MutableStateFlow<VideoEntity?>(null)
+    /** The video shown full screen (tapped thumbnail), or null. */
+    val preview: StateFlow<VideoEntity?> = _preview.asStateFlow()
+
+    fun preview(v: VideoEntity?) {
+        _preview.value = v
+    }
+
     private val _removed = MutableStateFlow<VideoEntity?>(null)
     /** The video just removed, for the "Undo" bar. */
     val removed: StateFlow<VideoEntity?> = _removed.asStateFlow()

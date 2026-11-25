@@ -77,19 +77,7 @@ fun VideoRow(v: VideoEntity, vm: MainViewModel, waitingLabel: String, modifier: 
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.s3),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (v.manual) TdIcons.Share else TdIcons.Video,
-                    contentDescription = if (v.manual) "Shared to TubeDrive" else null,
-                    tint = c.onv, modifier = Modifier.size(24.dp),
-                )
-            }
+            VideoThumb(v) { vm.preview(v) }
 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(v.displayName, style = TdType.body, color = c.on, maxLines = 1, overflow = TextOverflow.Ellipsis)
