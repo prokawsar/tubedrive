@@ -10,8 +10,12 @@ import com.tubedrive.data.AuthFlowException
 import com.tubedrive.data.FileGoneException
 import com.tubedrive.data.PermanentUploadException
 import com.tubedrive.data.QuotaExceededException
+import com.tubedrive.data.db.Status
+import com.tubedrive.data.db.VideoEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -84,16 +88,27 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 g.dao.nextToUpload()
             } ?: break
 
-            g.dao.markUploading(item.mediaId)
+            // Same file name already on YouTube: don't upload it twice.
+            g.dao.findUploadedByName(item.displayName, item.mediaId)?.let { original ->
+                g.dao.markDuplicate(item.mediaId, original.mediaId, original.youtubeId!!, System.currentTimeMillis())
+                g.shares.deleteCopy(item)
+                Log.i(TAG, "Already uploaded (same name): ${item.displayName}")
+                continue
+            }
+            // 0 rows: the user paused or removed it a moment ago.
+            if (g.dao.markUploading(item.mediaId) == 0) continue
             remainingAfter.set((g.dao.pendingCount() - 1).coerceAtLeast(0))
             currentName.set(item.displayName)
             sent.set(item.bytesUploaded)
             total.set(item.sizeBytes)
             try {
-                val videoId = g.uploader.upload(item, s.privacy) { done, size ->
-                    sent.set(done); total.set(size)
+                val videoId = uploadUnlessStopped(g, item, s.privacy)
+                if (videoId == null) {
+                    Log.i(TAG, "Paused or removed by the user: ${item.displayName}")
+                    continue
                 }
                 g.dao.markDone(item.mediaId, videoId, System.currentTimeMillis())
+                g.shares.deleteCopy(item)
                 uploaded++
             } catch (e: CancellationException) {
                 // Stopped by the system (constraints lost, timeout). Session is kept; next run resumes.
@@ -139,7 +154,30 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return done(ctx, uploaded)
     }
 
-    private fun done(ctx: Context, uploaded: Int): Result {
+    /**
+     * Uploads [item], or returns null if the user pauses or removes it meanwhile: a watcher sees its row leave
+     * UPLOADING and cancels the upload, which aborts the HTTP call. The resumable session is kept for a resume.
+     */
+    private suspend fun uploadUnlessStopped(g: AppGraph, item: VideoEntity, privacy: String): String? = coroutineScope {
+        val upload = async {
+            g.uploader.upload(item, privacy) { done, size -> sent.set(done); total.set(size) }
+        }
+        val watcher = launch {
+            g.dao.observeStatus(item.mediaId).first { it != Status.UPLOADING }
+            upload.cancel()
+        }
+        try {
+            upload.await()
+        } catch (e: CancellationException) {
+            if (!isActive) throw e // The worker itself was stopped.
+            null
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    private suspend fun done(ctx: Context, uploaded: Int): Result {
+        runCatching { AppGraph.get(ctx).shares.cleanupCopies() }
         if (uploaded > 0) Notifications.summary(ctx, uploaded)
         return Result.success()
     }

@@ -10,8 +10,10 @@ import com.tubedrive.AppGraph
 import com.tubedrive.data.auth.ClientConfigParser
 import com.tubedrive.data.auth.OAuthManager
 import com.tubedrive.data.auth.SignInKeepAliveService
+import com.tubedrive.data.db.Status
 import com.tubedrive.data.db.StatusCount
 import com.tubedrive.data.db.VideoEntity
+import com.tubedrive.data.db.VideoFilter
 import com.tubedrive.data.media.MediaAccess
 import com.tubedrive.data.media.MediaScanner
 import com.tubedrive.data.settings.AppSettings
@@ -19,6 +21,8 @@ import com.tubedrive.work.WorkScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -270,6 +274,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun retry(id: Long) = viewModelScope.launch {
         g.dao.retry(id)
         resync(replaceUpload = false)
+    }
+
+    /** One Home list (Queued / Backed up / Failed). */
+    fun videos(filter: VideoFilter): Flow<List<VideoEntity>> = g.dao.observeByStatus(filter.statuses)
+
+    /** Holds one video. If it's uploading, the worker stops it and moves on; progress is kept. */
+    fun pause(id: Long) = viewModelScope.launch { g.dao.pause(id) }
+
+    fun resume(id: Long) = viewModelScope.launch {
+        g.dao.resume(id)
+        resync(replaceUpload = false)
+    }
+
+    private val _removed = MutableStateFlow<VideoEntity?>(null)
+    /** The video just removed, for the "Undo" bar. */
+    val removed: StateFlow<VideoEntity?> = _removed.asStateFlow()
+    private var removedTimer: Job? = null
+
+    /** Removes a video from TubeDrive (stops it if it's uploading). It won't be queued again by scans. */
+    fun remove(v: VideoEntity) = viewModelScope.launch {
+        g.dao.remove(v.mediaId, System.currentTimeMillis())
+        _removed.value = v
+        removedTimer?.cancel()
+        removedTimer = viewModelScope.launch {
+            delay(6000)
+            _removed.value = null
+        }
+    }
+
+    fun undoRemove() = viewModelScope.launch {
+        val v = _removed.value ?: return@launch
+        removedTimer?.cancel()
+        _removed.value = null
+        // An upload that was running goes back to the queue and resumes from its last chunk.
+        val status = if (v.status == Status.UPLOADING) Status.PENDING else v.status
+        g.dao.unremove(v.mediaId, status, v.completedAt)
+        resync(replaceUpload = false)
+    }
+
+    fun dismissRemoved() {
+        removedTimer?.cancel()
+        _removed.value = null
     }
 
     fun setWifiOnly(v: Boolean) = viewModelScope.launch { g.settings.setWifiOnly(v); resync(true) }

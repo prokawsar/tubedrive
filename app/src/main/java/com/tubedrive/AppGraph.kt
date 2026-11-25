@@ -7,6 +7,7 @@ import com.tubedrive.data.auth.OAuthManager
 import com.tubedrive.data.db.AppDatabase
 import com.tubedrive.data.media.MediaScanner
 import com.tubedrive.data.settings.SettingsStore
+import com.tubedrive.data.share.ShareImporter
 import com.tubedrive.data.youtube.Uploader
 import com.tubedrive.data.youtube.YouTubeApi
 import okhttp3.OkHttpClient
@@ -20,7 +21,9 @@ class AppGraph private constructor(context: Context) {
         .readTimeout(180, TimeUnit.SECONDS)
         .build()
 
-    val db: AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, "tubedrive.db").build()
+    val db: AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, "tubedrive.db")
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+        .build()
     val dao = db.videoDao()
     val settings = SettingsStore(context)
     val credentials = CredentialStore(context)
@@ -28,6 +31,7 @@ class AppGraph private constructor(context: Context) {
     val youtube = YouTubeApi(http, oauth, context.contentResolver)
     val scanner = MediaScanner(context, dao, settings)
     val uploader = Uploader(context, dao, youtube)
+    val shares = ShareImporter(context, dao, scanner)
 
     companion object {
         @Volatile

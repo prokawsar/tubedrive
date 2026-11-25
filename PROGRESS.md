@@ -12,7 +12,14 @@ An Android app that automatically uploads new phone videos to the user's **own Y
 - [x] UI rebuilt to match the design canvas, with animations added. **Not compiled yet**: it was written after the first successful run.
 - [x] Redesigned UI compiles (`./gradlew :app:assembleDebug` with Android Studio's JBR as JAVA_HOME).
 - [x] First real-phone sign-in (2026-11-23): Google's consent worked, but the browser then couldn't open `http://127.0.0.1:<port>`. Likely cause: Android freezes or kills the app once the Custom Tab covers it, so the loopback server can't answer. Fixes: `SignInKeepAliveService` (a short foreground service while signing in), a loopback server that handles connections concurrently and logs to Logcat tag `TubeDriveAuth`, and a "paste the browser address" fallback on the sign-in step.
-- [ ] **Next: retest sign-in on the phone with these fixes.** If it still fails, check Logcat (`TubeDriveAuth`) to see whether the redirect reached the app.
+- [x] Sign-in and uploads confirmed working on the user's phone (2026-11-23).
+- [x] UX round 2 (2026-11-23, builds; **not yet tested on the phone**):
+  - Per-video Pause/Resume and Remove (row icons, plus on the Home status card for the current upload). Pausing or removing the uploading video cancels its HTTP call within about a second; the resumable session is kept. Removing shows a 6-second "Undo" bar.
+  - Tapping the Queued / Backed up / Failed stats opens a list screen for that group (`VideoListScreen`).
+  - Share target: "Share → TubeDrive" from any gallery (`ShareActivity`, video/* SEND and SEND_MULTIPLE).
+  - Same-name rule: a video whose file name is already on YouTube isn't uploaded again. It's marked DONE with `duplicateOf` set and shown as "Already uploaded" with a note.
+- [x] Shared videos jump the queue (2026-11-25, builds; **not yet tested on the phone**): a video shared to TubeDrive uploads before everything else, in the order shared, once the current upload finishes. New `sharedAt` column (DB **v3**, migration `MIGRATION_2_3`). Sharing a video that was already queued moves it to the front too.
+- [ ] **Next: test those on the phone** (see the test list in the last session's summary). DB is now v3 (v2 added `manual` and `duplicateOf`, v3 adds `sharedAt`).
 - [ ] End-to-end upload test: record a short video, tap Upload now, check YouTube Studio.
 - [ ] Resume test: turn Wi-Fi off mid-upload, then back on. The upload should continue, not restart.
 - [ ] Background test: record a video with the app closed. It should upload within minutes once Wi-Fi/charging conditions are met.
@@ -38,12 +45,13 @@ An Android app that automatically uploads new phone videos to the user's **own Y
 | DI container | `AppGraph.kt`, `TubeDriveApp.kt` (creates notification channels, syncs WorkManager on start) |
 | Auth | `data/auth/OAuthManager.kt` (PKCE, token exchange and refresh, revoke), `LoopbackServer.kt` (127.0.0.1 redirect server and the success HTML page), `CredentialStore.kt` + `KeystoreCipher.kt`, `ClientConfigParser.kt` |
 | Errors | `data/Errors.kt`. Plain `IOException` = transient → retry. `QuotaExceeded` → pause. `AccountActionRequired` / `AuthFlow` → stop and notify. `PermanentUpload` → mark item failed. `FileGone` → mark skipped |
-| Queue DB | `data/db/Database.kt`: Room `videos` table, statuses PENDING/UPLOADING/DONE/FAILED/SKIPPED, stores the resumable session URI and byte offset |
+| Queue DB | `data/db/Database.kt`: Room `videos` table (v3), statuses PENDING/UPLOADING/DONE/FAILED/SKIPPED plus user PAUSED/REMOVED (REMOVED rows stay hidden so scans don't re-queue them). Stores the resumable session URI and byte offset. `manual` = added via share (exempt from folder rules); `sharedAt` = share time, which puts it at the front of `nextToUpload`. `duplicateOf` = same file name already uploaded. `VideoFilter` = the Home lists. Status updates from the worker only apply while the row is UPLOADING, so user pauses/removals win races |
+| Share | `data/share/ShareImporter.kt`: matches shared URIs to MediaStore (by id, else name+size) so no copy is needed. Otherwise copies into `noBackupFilesDir/shared/` while the share grant lasts; copies are deleted after upload or by `cleanupCopies()`. Copied rows have negative `mediaId` |
 | Media | `data/media/MediaScanner.kt`: MediaStore queries, folder list, the "N videos, about X GB" summary, Android 14 partial-access detection |
 | Upload | `data/youtube/YouTubeApi.kt` (resumable REST over OkHttp), `Uploader.kt` (8 MB chunks, progress saved after each chunk, title/description/recordingDate) |
 | Settings | `data/settings/SettingsStore.kt` (DataStore) |
 | Background | `work/WorkScheduler.kt` (content-URI trigger, hourly scan, upload, resume-after-limit), `ScanWorker.kt`, `UploadWorker.kt` (foreground service when Android allows it), `Notifications.kt`, `NotificationActionReceiver.kt` (the Pause button) |
-| UI | `ui/MainActivity.kt` (animated root: Setup / Home / Settings), `MainViewModel.kt`, `ui/setup/SetupScreen.kt` (8 steps, animated), `ui/home/HomeScreen.kt`, `ui/settings/SettingsScreen.kt`, `ui/Components.kt` (Banner, buttons, rows, Bar, TdType, `rich()` for `**bold**`) |
+| UI | `ui/MainActivity.kt` (animated root: Setup / Home / Settings), `MainViewModel.kt`, `ui/setup/SetupScreen.kt` (8 steps, animated), `ui/home/HomeScreen.kt`, `ui/home/VideoUi.kt` (VideoRow with actions, UndoBar), `ui/home/VideoListScreen.kt`, `ui/share/ShareActivity.kt` (share dialog + ShareViewModel), `ui/settings/SettingsScreen.kt`, `ui/Components.kt` (Banner, buttons, rows, Bar, TdType, `rich()` for `**bold**`) |
 | Theme | `ui/theme/Theme.kt`: design tokens via `Td.c.<token>` (bg, s1–s4, on, onv, ol, olv, p, pc, ok, okc, wn, wnc, er, erc…), light and dark. `TdIcons.kt`: the design's stroke icons |
 
 ## Design source

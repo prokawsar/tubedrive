@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import com.tubedrive.data.db.Status
 import com.tubedrive.data.db.VideoEntity
+import com.tubedrive.data.db.VideoFilter
 import com.tubedrive.data.settings.AppSettings
 import com.tubedrive.ui.Bar
 import com.tubedrive.ui.FilledButton
@@ -72,7 +74,7 @@ import java.util.Locale
 private enum class HomeStatus { CaughtUp, Uploading, Queued, Paused, Limit, Action }
 
 @Composable
-fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit) {
+fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit, onOpenList: (VideoFilter) -> Unit) {
     val c = Td.c
     val account by vm.account.collectAsStateWithLifecycle()
     val videos by vm.videos.collectAsStateWithLifecycle()
@@ -82,7 +84,9 @@ fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit) {
     val signIn by vm.signIn.collectAsStateWithLifecycle()
 
     val queued = (counts[Status.PENDING] ?: 0) + (counts[Status.UPLOADING] ?: 0)
-    val failed = counts[Status.FAILED] ?: 0
+    val held = counts[Status.PAUSED] ?: 0
+    val failedOnly = counts[Status.FAILED] ?: 0
+    val failed = failedOnly + (counts[Status.SKIPPED] ?: 0)
     val current = videos.firstOrNull { it.status == Status.UPLOADING }
     val status = when {
         s.accountIssue != null -> HomeStatus.Action
@@ -124,7 +128,7 @@ fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit) {
 
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + navBottom),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "status") {
@@ -148,13 +152,13 @@ fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit) {
             }
             item(key = "stats") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat("$queued", null, "Queued", c.on, Modifier.weight(1f))
-                    Stat("${counts[Status.DONE] ?: 0}", null, "Backed up", c.on, Modifier.weight(1f))
+                    Stat("${queued + held}", null, "Queued", c.on, Modifier.weight(1f)) { onOpenList(VideoFilter.QUEUED) }
+                    Stat("${counts[Status.DONE] ?: 0}", null, "Backed up", c.on, Modifier.weight(1f)) { onOpenList(VideoFilter.DONE) }
                     Stat("$today", " / ~100", "Today", c.on, Modifier.weight(1f))
-                    Stat("$failed", null, "Failed", if (failed > 0) c.er else c.on, Modifier.weight(1f))
+                    Stat("$failed", null, "Failed", if (failed > 0) c.er else c.on, Modifier.weight(1f)) { onOpenList(VideoFilter.FAILED) }
                 }
             }
-            if (failed > 0 && status != HomeStatus.Action) {
+            if (failedOnly > 0 && status != HomeStatus.Action) {
                 item(key = "retryAll") {
                     OutlineButton(
                         "Retry failed uploads", onClick = { vm.retryFailed() },
@@ -172,9 +176,8 @@ fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit) {
             }
             items(videos, key = { it.mediaId }) { v ->
                 VideoRow(
-                    v,
+                    v, vm,
                     waitingLabel = if (status == HomeStatus.Queued && s.wifiOnly) "Waiting for Wi-Fi" else "Queued",
-                    onRetry = { vm.retry(v.mediaId) },
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -248,13 +251,18 @@ private fun StatusCard(
         }
 
         if (status == HomeStatus.Uploading && current != null) {
-            val pct = if (current.sizeBytes > 0) (current.bytesUploaded * 100 / current.sizeBytes).toInt() else 0
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val pct = current.percent()
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Bar(pct / 100f)
-                Text(
-                    "${current.displayName} · $pct% of ${formatBytes(current.sizeBytes)}",
-                    style = TdType.caption, color = c.onv, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${current.displayName} · $pct% of ${formatBytes(current.sizeBytes)}",
+                        style = TdType.caption, color = c.onv, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RowIcon(TdIcons.Pause, "Pause this video", tint = fg) { vm.pause(current.mediaId) }
+                    RowIcon(TdIcons.Close, "Remove this video", tint = fg) { vm.remove(current) }
+                }
             }
         }
         if (status == HomeStatus.Paused) {
@@ -277,12 +285,20 @@ private fun StatusCard(
 }
 
 @Composable
-private fun Stat(value: String, suffix: String?, label: String, valueColor: Color, modifier: Modifier) {
+private fun Stat(
+    value: String,
+    suffix: String?,
+    label: String,
+    valueColor: Color,
+    modifier: Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val c = Td.c
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(c.s2)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Show $label videos", onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -296,7 +312,15 @@ private fun Stat(value: String, suffix: String?, label: String, valueColor: Colo
             fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, color = valueColor,
             maxLines = 1, overflow = TextOverflow.Clip,
         )
-        Text(label, style = TdType.caption, color = c.onv, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label, style = TdType.caption, color = c.onv, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onClick != null) {
+                Icon(TdIcons.ChevronRight, contentDescription = null, tint = c.onv, modifier = Modifier.size(14.dp))
+            }
+        }
     }
 }
 
@@ -318,83 +342,5 @@ private fun EmptyState() {
             contentAlignment = Alignment.Center,
         ) { Icon(TdIcons.Video, contentDescription = null, tint = c.onv, modifier = Modifier.size(32.dp)) }
         Text("New videos you record will appear here.", style = TdType.body, color = c.onv, textAlign = TextAlign.Center)
-    }
-}
-
-private val rowDate = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
-
-@Composable
-private fun VideoRow(v: VideoEntity, waitingLabel: String, onRetry: () -> Unit, modifier: Modifier) {
-    val c = Td.c
-    val ctx = LocalContext.current
-    val pct = if (v.sizeBytes > 0) (v.bytesUploaded * 100 / v.sizeBytes).toInt() else 0
-    val resumable = v.status == Status.PENDING && v.bytesUploaded > 0
-
-    data class Look(val text: String, val color: Color?, val action: String?, val showError: Boolean)
-    val look = when (v.status) {
-        Status.UPLOADING -> Look("Uploading $pct%", null, null, false)
-        Status.PENDING -> Look(if (resumable) "Paused at $pct%" else waitingLabel, null, null, false)
-        Status.DONE -> Look("Backed up", c.ok, "Open", false)
-        Status.FAILED -> Look("Failed", c.er, "Retry", true)
-        Status.SKIPPED -> Look("Skipped", null, "Retry", true)
-        else -> Look(v.status, null, null, false)
-    }
-
-    Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.s3),
-                contentAlignment = Alignment.Center,
-            ) { Icon(TdIcons.Video, contentDescription = null, tint = c.onv, modifier = Modifier.size(24.dp)) }
-
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(v.displayName, style = TdType.body, color = c.on, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    buildAnnotatedString {
-                        append("${formatBytes(v.sizeBytes)} · ${rowDate.format(Date(v.dateTakenMs))} · ")
-                        withStyle(
-                            SpanStyle(
-                                color = look.color ?: c.onv,
-                                fontWeight = if (look.color != null) FontWeight.Medium else FontWeight.Normal,
-                            )
-                        ) { append(look.text) }
-                    },
-                    style = TdType.small, color = c.onv,
-                )
-                if (look.showError && v.lastError != null) {
-                    Text(v.lastError, style = TdType.small, color = c.er, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (v.status == Status.UPLOADING || resumable) {
-                    Bar(pct / 100f, Modifier.padding(top = 8.dp), color = if (resumable) c.ol else c.p)
-                }
-            }
-
-            if (look.action != null) {
-                Box(Modifier.padding(top = 4.dp)) {
-                    PlainButton(look.action, onClick = {
-                        if (v.status == Status.DONE && v.youtubeId != null) {
-                            ctx.openUrl("https://studio.youtube.com/video/${v.youtubeId}/edit")
-                        } else {
-                            onRetry()
-                        }
-                    })
-                }
-            }
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(c.olv)
-        )
     }
 }

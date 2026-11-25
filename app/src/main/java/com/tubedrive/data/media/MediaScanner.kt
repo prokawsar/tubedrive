@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.tubedrive.data.db.VideoDao
 import com.tubedrive.data.db.VideoEntity
+import com.tubedrive.data.db.markQueuedDuplicates
 import com.tubedrive.data.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,62 +101,69 @@ class MediaScanner(
             args += s.folderIds
         }
 
-        val now = System.currentTimeMillis()
-        val found = mutableListOf<VideoEntity>()
-        context.contentResolver.query(
-            collection,
-            arrayOf(
-                MediaStore.Video.Media._ID,
-                MediaStore.Video.Media.DISPLAY_NAME,
-                MediaStore.Video.Media.SIZE,
-                MediaStore.Video.Media.MIME_TYPE,
-                MediaStore.Video.Media.DATE_TAKEN,
-                MediaStore.Video.Media.DATE_ADDED,
-                MediaStore.Video.Media.DURATION,
-                MediaStore.Video.Media.BUCKET_ID,
-                MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
-            ),
-            selection.toString(),
-            args.toTypedArray(),
-            "${MediaStore.Video.Media.DATE_ADDED} ASC",
-        )?.use { c ->
-            val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val name = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-            val size = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
-            val mime = c.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
-            val taken = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_TAKEN)
-            val added = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-            val duration = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-            val bucketId = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_ID)
-            val bucketName = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
-            while (c.moveToNext()) {
-                val mediaId = c.getLong(id)
-                val addedMs = c.getLong(added) * 1000
-                val takenMs = c.getLong(taken).takeIf { it > 0 } ?: addedMs
-                val bytes = c.getLong(size)
-                if (bytes <= 0) continue
-                found += VideoEntity(
-                    mediaId = mediaId,
-                    contentUri = ContentUris.withAppendedId(collection, mediaId).toString(),
-                    displayName = c.getString(name) ?: "video_$mediaId",
-                    sizeBytes = bytes,
-                    mimeType = c.getString(mime) ?: "video/*",
-                    dateTakenMs = takenMs,
-                    dateAddedMs = addedMs,
-                    durationMs = c.getLong(duration),
-                    bucketId = c.getString(bucketId),
-                    bucketName = c.getString(bucketName),
-                    discoveredAt = now,
-                )
-            }
-        }
+        val found = queryVideos(selection.toString(), args.toTypedArray(), "${MediaStore.Video.Media.DATE_ADDED} ASC")
 
         // Keep the queue consistent with current settings.
         if (s.folderIds.isNotEmpty()) dao.deletePendingOutside(s.folderIds.toList())
         if (!s.includeExisting) dao.deletePendingBefore(s.scanFromEpochSec * 1000)
 
-        if (found.isEmpty()) 0 else dao.insertIgnore(found).count { it != -1L }
+        val added = if (found.isEmpty()) 0 else dao.insertIgnore(found).count { it != -1L }
+        dao.markQueuedDuplicates()
+        added
     }
+
+    /** Videos in MediaStore matching [selection] that this app can read, as new queue rows. */
+    suspend fun queryVideos(selection: String?, args: Array<String>?, sort: String? = null): List<VideoEntity> =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val found = mutableListOf<VideoEntity>()
+            context.contentResolver.query(
+                collection,
+                arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.SIZE,
+                    MediaStore.Video.Media.MIME_TYPE,
+                    MediaStore.Video.Media.DATE_TAKEN,
+                    MediaStore.Video.Media.DATE_ADDED,
+                    MediaStore.Video.Media.DURATION,
+                    MediaStore.Video.Media.BUCKET_ID,
+                    MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+                ),
+                selection, args, sort,
+            )?.use { c ->
+                val id = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val name = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val size = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+                val mime = c.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
+                val taken = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_TAKEN)
+                val added = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+                val duration = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val bucketId = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_ID)
+                val bucketName = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                while (c.moveToNext()) {
+                    val mediaId = c.getLong(id)
+                    val addedMs = c.getLong(added) * 1000
+                    val takenMs = c.getLong(taken).takeIf { it > 0 } ?: addedMs
+                    val bytes = c.getLong(size)
+                    if (bytes <= 0) continue
+                    found += VideoEntity(
+                        mediaId = mediaId,
+                        contentUri = ContentUris.withAppendedId(collection, mediaId).toString(),
+                        displayName = c.getString(name) ?: "video_$mediaId",
+                        sizeBytes = bytes,
+                        mimeType = c.getString(mime) ?: "video/*",
+                        dateTakenMs = takenMs,
+                        dateAddedMs = addedMs,
+                        durationMs = c.getLong(duration),
+                        bucketId = c.getString(bucketId),
+                        bucketName = c.getString(bucketName),
+                        discoveredAt = now,
+                    )
+                }
+            }
+            found
+        }
 
     companion object {
         val collection: Uri =

@@ -36,6 +36,10 @@ object TdIcons {
     val Person by lazy { icon(circle(12f, 8f, 4f), "M4 21a8 8 0 0 1 16 0") }
     val Key by lazy { icon(circle(8f, 15f, 4f), "M11 12l9-9M17 6l3 3") }
     val Logout by lazy { icon("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9") }
+    val Play by lazy { icon("M7 4.5v15l12-7.5z", width = 2.2f) }
+    val Close by lazy { icon("M6 6l12 12M18 6 6 18", width = 2.2f) }
+    val ChevronRight by lazy { icon("M9 6l6 6-6 6") }
+    val Share by lazy { icon(circle(18f, 5f, 3f), circle(6f, 12f, 3f), circle(18f, 19f, 3f), "M8.6 13.5l6.8 4M15.4 6.5l-6.8 4") }
     val Retry by lazy { icon("M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6") }
 
     private fun icon(vararg paths: String, width: Float = 2f): ImageVector =
