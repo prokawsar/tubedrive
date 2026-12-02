@@ -158,7 +158,7 @@ fun HomeScreen(vm: MainViewModel, s: AppSettings, onOpenSettings: () -> Unit, on
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat("${queued + held}", null, "Queued", c.on, Modifier.weight(1f)) { onOpenList(VideoFilter.QUEUED) }
                     Stat("${counts[Status.DONE] ?: 0}", null, "Backed up", c.on, Modifier.weight(1f)) { onOpenList(VideoFilter.DONE) }
-                    Stat("$today", " / ~100", "Today", c.on, Modifier.weight(1f))
+                    Stat("$today", null, "Today", c.on, Modifier.weight(1f))
                     Stat("$failed", null, "Failed", if (failed > 0) c.er else c.on, Modifier.weight(1f)) { onOpenList(VideoFilter.FAILED) }
                 }
             }

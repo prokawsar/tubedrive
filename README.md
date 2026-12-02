@@ -7,6 +7,7 @@ Videos stored on YouTube don't count against the 15 GB of free Google storage. T
 - **No server, no middleman.** Videos go straight from your phone to YouTube. The developer never sees your videos or your login.
 - **Your own Google Cloud project.** You connect TubeDrive to a free Google Cloud project that you create yourself (a one-time, ~10 minute setup that the app walks you through). That gives you your own upload quota and keeps your account in your hands.
 - **Reliable background uploads.** Uploads resume where they stopped after a network drop, app close or reboot.
+- **No double uploads.** Videos already on your channel are skipped, even after a reinstall or on a new phone.
 - **You stay in control.** Choose which folders to back up, upload only on Wi-Fi or while charging, pause or remove any video, or share a video to TubeDrive from your gallery to upload it first.
 
 <p align="center">
@@ -22,7 +23,7 @@ Videos stored on YouTube don't count against the 15 GB of free Google storage. T
 
 > **Good to know before you start**
 > - YouTube re-compresses videos. You get a good watchable copy, **not the original file**, and GPS/EXIF data is lost. Don't delete originals you can't afford to lose.
-> - YouTube limits how many videos a channel can upload per day, and your Google project allows about 100 uploads a day. TubeDrive pauses when it hits a limit and continues automatically later.
+> - **YouTube limits how many videos each channel can upload per day, and it can be as low as about 10.** This is set by YouTube per channel; you can't change it. Your Google project also allows about 100 uploads a day. When either limit is hit, TubeDrive pauses and continues automatically later, so a big backlog of old videos can take days or weeks.
 > - Videos longer than 15 minutes need a verified YouTube account ([youtube.com/verify](https://www.youtube.com/verify)).
 > - Android 8.0 or newer. There is no iPhone version.
 
@@ -113,7 +114,8 @@ Your backed-up videos are in [YouTube Studio → Content](https://studio.youtube
 | "Google rejected the OAuth client" | The client must be a **Desktop app** client. Check the Client ID and secret (the secret starts with `GOCSPX-`). |
 | Signed out after about a week | Your project is still in *Testing*. Go to Google Auth Platform → Audience → **Publish app**, then sign in again. |
 | "This account doesn't have a channel" | Create a free channel at [youtube.com/create_channel](https://www.youtube.com/create_channel), then go back to the app. |
-| Uploads paused with a limit message | YouTube's daily limit was reached. Tap the info icon to see which limit. Uploads resume automatically. |
+| Uploads paused with a limit message | A daily limit was reached: usually YouTube's per-channel upload cap (it can be about 10 videos a day), sometimes your project's API quota. Tap the info icon to see which. Uploads resume automatically. |
+| Reinstalled the app or switched phones | Nothing to do. Before uploading, TubeDrive reads the videos it already put on your channel (by original file name) and skips them. |
 | Uploads stop in the background | Some phones (Xiaomi, Samsung, Oppo, Huawei…) kill background apps. In **Settings → Battery**, set TubeDrive to **Unrestricted**. There's a shortcut in TubeDrive's Settings. |
 | "Action needed" on the home screen | Your login was revoked or the API was disabled. Open the app and follow the message. |
 
@@ -126,7 +128,7 @@ Still stuck? [Open an issue](https://github.com/prokawsar/tubedrive/issues) with
 - There is no TubeDrive server. The app talks only to Google (sign-in) and YouTube (upload).
 - Your Client secret and login tokens are encrypted with an Android Keystore key and never leave the phone except to Google. App backup is disabled, so they aren't copied to other devices.
 - Permissions: **read videos** (to find them), **notifications** (upload progress), **internet**, and a **foreground service** for uploads.
-- Google scopes: `youtube.upload` (upload videos) and `youtube.readonly` (only to show your channel name). TubeDrive can't delete or change your existing videos.
+- Google scopes: `youtube.upload` (upload videos) and `youtube.readonly` (to show your channel name and to see which videos TubeDrive already uploaded, so it doesn't upload them twice). TubeDrive can't delete or change your existing videos.
 - To disconnect: sign out in TubeDrive's Settings, and/or remove access at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 
 ---

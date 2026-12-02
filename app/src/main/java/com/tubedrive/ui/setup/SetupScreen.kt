@@ -288,7 +288,7 @@ private fun WelcomeStep(vm: MainViewModel) {
             }
             listOf(
                 "YouTube re-compresses videos. You get a watchable copy, not the original file.",
-                "Your own project allows about 100 uploads a day.",
+                "YouTube limits uploads per channel per day, sometimes to about 10. A big backlog takes a while; TubeDrive carries on by itself each day.",
                 "Videos longer than 15 minutes need a verified YouTube account.",
                 "Turn off video backup in Google Photos yourself if you no longer want it.",
             ).forEach { line ->

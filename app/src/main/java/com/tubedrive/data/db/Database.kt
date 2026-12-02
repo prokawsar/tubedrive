@@ -10,6 +10,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +65,18 @@ data class VideoEntity(
     val duplicateOf: Long? = null,
     /** When the user shared it to TubeDrive: shared videos upload before everything else, first shared first. */
     val sharedAt: Long? = null,
+)
+
+/**
+ * A video TubeDrive uploaded, as read back from the channel (the "Original file:" line of its description).
+ * Survives a reinstall or a new phone, where the local upload history is gone.
+ */
+@Entity(tableName = "youtube_uploads")
+data class YouTubeUpload(
+    @PrimaryKey val fileName: String,
+    val youtubeId: String,
+    /** When it was added to the channel (epoch ms). */
+    val uploadedAt: Long,
 )
 
 data class DuplicateMatch(val id: Long, val originalId: Long, val youtubeId: String)
@@ -213,9 +226,46 @@ interface VideoDao {
 
     @Query("DELETE FROM videos")
     suspend fun clear()
+
+    // --- Videos already on the channel (see YouTubeUpload) ---
+
+    @Query("DELETE FROM youtube_uploads")
+    suspend fun clearYouTubeUploads()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertYouTubeUploads(items: List<YouTubeUpload>)
+
+    /** Replaces the whole list with a fresh read of the channel. */
+    @Transaction
+    suspend fun replaceYouTubeUploads(items: List<YouTubeUpload>) {
+        clearYouTubeUploads()
+        insertYouTubeUploads(items)
+    }
+
+    @Query("SELECT * FROM youtube_uploads WHERE fileName = :name LIMIT 1")
+    suspend fun findOnYouTube(name: String): YouTubeUpload?
+
+    /** One video turned out to be on the channel already: mark it backed up instead of uploading it. */
+    @Query(
+        """UPDATE videos SET status = 'DONE', youtubeId = :youtubeId, completedAt = :uploadedAt,
+           sessionUri = NULL, bytesUploaded = sizeBytes, lastError = NULL
+           WHERE mediaId = :id AND status IN ('PENDING','UPLOADING','PAUSED')"""
+    )
+    suspend fun markFoundOnYouTube(id: Long, youtubeId: String, uploadedAt: Long): Int
+
+    /** Every waiting or failed video whose file name is already on the channel is marked backed up. */
+    @Query(
+        """UPDATE videos SET status = 'DONE',
+           youtubeId = (SELECT y.youtubeId FROM youtube_uploads y WHERE y.fileName = videos.displayName),
+           completedAt = (SELECT y.uploadedAt FROM youtube_uploads y WHERE y.fileName = videos.displayName),
+           sessionUri = NULL, bytesUploaded = sizeBytes, lastError = NULL
+           WHERE status IN ('PENDING','UPLOADING','PAUSED','FAILED')
+           AND displayName IN (SELECT fileName FROM youtube_uploads)"""
+    )
+    suspend fun markAlreadyOnYouTube(): Int
 }
 
-@Database(entities = [VideoEntity::class], version = 3, exportSchema = false)
+@Database(entities = [VideoEntity::class, YouTubeUpload::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
 
@@ -236,6 +286,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("UPDATE videos SET sharedAt = discoveredAt WHERE manual = 1 AND status IN ('PENDING','UPLOADING','PAUSED')")
             }
         }
+
+        /** v4: `youtube_uploads`, the TubeDrive videos already on the channel, so a reinstall doesn't upload them again. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `youtube_uploads` (`fileName` TEXT NOT NULL, " +
+                        "`youtubeId` TEXT NOT NULL, `uploadedAt` INTEGER NOT NULL, PRIMARY KEY(`fileName`))"
+                )
+            }
+        }
     }
 }
 
@@ -244,6 +304,7 @@ abstract class AppDatabase : RoomDatabase() {
  * again. Returns the rows it marked, so copies of shared files can be cleaned up.
  */
 suspend fun VideoDao.markQueuedDuplicates(): List<DuplicateMatch> {
+    markAlreadyOnYouTube()
     val now = System.currentTimeMillis()
     return queuedDuplicates()
         .distinctBy { it.id }

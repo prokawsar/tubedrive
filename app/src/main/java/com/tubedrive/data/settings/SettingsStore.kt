@@ -32,6 +32,8 @@ data class AppSettings(
     val limitReason: String? = null,
     /** Something the user must fix (re-sign-in etc). Uploads stop until cleared. */
     val accountIssue: String? = null,
+    /** When the list of videos already on the channel was last read (0 = never, e.g. after a reinstall). */
+    val youtubeIndexedAt: Long = 0,
 ) {
     val backupActive: Boolean get() = setupComplete && !paused && accountIssue == null
 
@@ -87,6 +89,8 @@ class SettingsStore(context: Context) {
         if (message == null) it.remove(ACCOUNT_ISSUE) else it[ACCOUNT_ISSUE] = message
     }
 
+    suspend fun setYouTubeIndexedAt(ms: Long) = store.edit { it[YT_INDEXED_AT] = ms }
+
     suspend fun reset() = store.edit { it.clear() }
 
     private fun Preferences.toSettings() = AppSettings(
@@ -101,6 +105,7 @@ class SettingsStore(context: Context) {
         limitPausedUntil = this[LIMIT_UNTIL] ?: 0L,
         limitReason = this[LIMIT_REASON],
         accountIssue = this[ACCOUNT_ISSUE],
+        youtubeIndexedAt = this[YT_INDEXED_AT] ?: 0L,
     )
 
     private companion object {
@@ -115,5 +120,6 @@ class SettingsStore(context: Context) {
         val LIMIT_UNTIL = longPreferencesKey("limit_until")
         val LIMIT_REASON = stringPreferencesKey("limit_reason")
         val ACCOUNT_ISSUE = stringPreferencesKey("account_issue")
+        val YT_INDEXED_AT = longPreferencesKey("youtube_indexed_at")
     }
 }

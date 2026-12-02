@@ -12,6 +12,7 @@ import com.tubedrive.data.PermanentUploadException
 import com.tubedrive.data.QuotaExceededException
 import com.tubedrive.data.db.Status
 import com.tubedrive.data.db.VideoEntity
+import com.tubedrive.data.db.YouTubeUpload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -74,6 +75,10 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { g.scanner.scan() }
         if (g.dao.pendingCount() == 0) return Result.success()
 
+        // Learn which videos are already on the channel, so a reinstall or a new phone doesn't upload them again.
+        refreshYouTubeIndex(g, s.youtubeIndexedAt)?.let { return it }
+        if (g.dao.pendingCount() == 0) return Result.success()
+
         total.set(0)
         tryForeground()
 
@@ -93,6 +98,13 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 Log.i(TAG, "Already uploaded (same name): ${item.displayName}")
                 continue
             }
+            // Uploaded before this install (found on the channel): mark it backed up.
+            g.dao.findOnYouTube(item.displayName)?.let { yt ->
+                g.dao.markFoundOnYouTube(item.mediaId, yt.youtubeId, yt.uploadedAt)
+                g.shares.deleteCopy(item)
+                Log.i(TAG, "Already on YouTube: ${item.displayName}")
+                continue
+            }
             // 0 rows: the user paused or removed it a moment ago.
             if (g.dao.markUploading(item.mediaId) == 0) continue
             remainingAfter.set((g.dao.pendingCount() - 1).coerceAtLeast(0))
@@ -105,7 +117,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     Log.i(TAG, "Paused or removed by the user: ${item.displayName}")
                     continue
                 }
-                g.dao.markDone(item.mediaId, videoId, System.currentTimeMillis())
+                val doneAt = System.currentTimeMillis()
+                g.dao.markDone(item.mediaId, videoId, doneAt)
+                g.dao.insertYouTubeUploads(listOf(YouTubeUpload(item.displayName, videoId, doneAt)))
                 g.shares.deleteCopy(item)
                 uploaded++
             } catch (e: CancellationException) {
@@ -172,6 +186,37 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
+    /**
+     * Re-reads the channel's TubeDrive uploads when the list is missing or a day old.
+     * Returns a Result to stop with, or null to go on uploading. Without any list yet (fresh install),
+     * uploading is held back rather than risk uploading everything twice.
+     */
+    private suspend fun refreshYouTubeIndex(g: AppGraph, indexedAt: Long): Result? {
+        val now = System.currentTimeMillis()
+        if (indexedAt != 0L && now - indexedAt < INDEX_MAX_AGE_MS) return null
+        return try {
+            val uploads = g.youtube.listTubeDriveUploads()
+            g.dao.replaceYouTubeUploads(uploads)
+            g.settings.setYouTubeIndexedAt(now)
+            val marked = g.dao.markAlreadyOnYouTube()
+            Log.i(TAG, "Channel has ${uploads.size} TubeDrive videos; $marked queued ones were already there")
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AccountActionRequiredException) {
+            g.settings.setAccountIssue(e.message)
+            Notifications.needsAttention(applicationContext, e.message ?: "Open TubeDrive to fix sign-in.")
+            Result.success()
+        } catch (e: AuthFlowException) {
+            g.settings.setAccountIssue(e.message)
+            Notifications.needsAttention(applicationContext, e.message ?: "Open TubeDrive to fix sign-in.")
+            Result.success()
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read the channel's videos", e)
+            if (indexedAt == 0L) Result.retry() else null
+        }
+    }
+
     private suspend fun done(ctx: Context, uploaded: Int): Result {
         runCatching { AppGraph.get(ctx).shares.cleanupCopies() }
         if (uploaded > 0) Notifications.summary(ctx, uploaded)
@@ -205,6 +250,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private companion object {
         const val TAG = "UploadWorker"
+        /** Re-read the channel's uploads at most once a day (also catches uploads from another phone). */
+        const val INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000L
         /** Guards against two upload runs in the same process uploading the same item. */
         val processLock = Mutex()
     }

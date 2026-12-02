@@ -150,7 +150,9 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
                 }
                 IconRow(TdIcons.Clock, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)) {
                     Text(
-                        "Your project allows about 100 uploads a day. The count resets at midnight Pacific time.",
+                        "YouTube limits how many videos each channel can upload per day, and it can be as low as about 10. " +
+                            "Your Cloud project also allows about 100 uploads a day (resets at midnight Pacific time). " +
+                            "When a limit is hit, TubeDrive pauses and carries on later by itself.",
                         style = TdType.small, color = c.onv,
                     )
                 }

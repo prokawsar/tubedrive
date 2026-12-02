@@ -22,7 +22,7 @@ class AppGraph private constructor(context: Context) {
         .build()
 
     val db: AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, "tubedrive.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
         .build()
     val dao = db.videoDao()
     val settings = SettingsStore(context)

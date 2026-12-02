@@ -132,7 +132,8 @@ fun limitMessage(untilMs: Long): String = "Uploads continue automatically ${resu
 /** Which limit it was (the `reason` from the API error), shown behind the info icon on Home. */
 fun limitDetails(reason: String?): String =
     if (reason == "uploadLimitExceeded") {
-        "YouTube limits how many videos each channel can upload per day. TubeDrive waits 24 hours, then carries on with the queue."
+        "YouTube limits how many videos each channel can upload per day, and for many channels it's only about 10. " +
+            "TubeDrive waits 24 hours, then carries on with the queue."
     } else {
         "Your Google Cloud project has used today’s YouTube API quota. It resets at midnight Pacific time."
     }

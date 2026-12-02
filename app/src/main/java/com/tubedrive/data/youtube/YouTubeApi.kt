@@ -6,6 +6,7 @@ import com.tubedrive.data.AccountActionRequiredException
 import com.tubedrive.data.PermanentUploadException
 import com.tubedrive.data.QuotaExceededException
 import com.tubedrive.data.auth.OAuthManager
+import com.tubedrive.data.db.YouTubeUpload
 import com.tubedrive.data.net.await
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -19,6 +20,7 @@ import org.json.JSONObject
 import android.os.ParcelFileDescriptor
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.time.Instant
 
 /**
  * The few YouTube Data API v3 calls TubeDrive needs, over plain HTTPS.
@@ -62,6 +64,55 @@ class YouTubeApi(
             val ch = items.getJSONObject(0)
             return Channel(ch.getString("id"), ch.getJSONObject("snippet").optString("title", "Your channel"))
         }
+    }
+
+    /**
+     * Every video on the user's channel that TubeDrive uploaded, keyed by the original file name from the
+     * "Original file:" line of its description. Costs 1 quota unit per 50 videos.
+     */
+    suspend fun listTubeDriveUploads(): List<YouTubeUpload> {
+        val uploadsPlaylist = authed { token ->
+            Request.Builder()
+                .url("$API/channels?part=contentDetails&mine=true&fields=items/contentDetails/relatedPlaylists/uploads")
+                .header("Authorization", "Bearer $token")
+                .get().build()
+        }.use {
+            val body = it.body.string().orEmpty()
+            if (!it.isSuccessful) throw errorFrom(it.code, body)
+            JSONObject(body).optJSONArray("items")?.optJSONObject(0)
+                ?.optJSONObject("contentDetails")?.optJSONObject("relatedPlaylists")?.optString("uploads")
+                ?.takeIf { p -> p.isNotBlank() }
+        } ?: return emptyList()
+
+        val found = LinkedHashMap<String, YouTubeUpload>()
+        var pageToken: String? = null
+        do {
+            val url = "$API/playlistItems?part=snippet&maxResults=50&playlistId=$uploadsPlaylist" +
+                "&fields=nextPageToken,items/snippet(description,publishedAt,resourceId/videoId)" +
+                (pageToken?.let { "&pageToken=$it" } ?: "")
+            pageToken = authed { token ->
+                Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
+            }.use {
+                val body = it.body.string().orEmpty()
+                // A channel that has never uploaded has no uploads playlist yet.
+                if (it.code == 404) return found.values.toList()
+                if (!it.isSuccessful) throw errorFrom(it.code, body)
+                val json = JSONObject(body)
+                val items = json.optJSONArray("items")
+                for (i in 0 until (items?.length() ?: 0)) {
+                    val sn = items!!.getJSONObject(i).optJSONObject("snippet") ?: continue
+                    val name = ORIGINAL_FILE.find(sn.optString("description"))?.groupValues?.get(1)?.trim()
+                        ?.takeIf { n -> n.isNotEmpty() } ?: continue
+                    val id = sn.optJSONObject("resourceId")?.optString("videoId")?.takeIf { v -> v.isNotBlank() } ?: continue
+                    val at = runCatching { Instant.parse(sn.optString("publishedAt")).toEpochMilli() }
+                        .getOrDefault(System.currentTimeMillis())
+                    // Newest first, so the first one seen for a name is kept.
+                    found.putIfAbsent(name, YouTubeUpload(name, id, at))
+                }
+                json.optString("nextPageToken").takeIf { t -> t.isNotBlank() }
+            }
+        } while (pageToken != null)
+        return found.values.toList()
     }
 
     /** Opens a resumable upload session and returns its URL. */
@@ -213,5 +264,7 @@ class YouTubeApi(
         const val API = "https://www.googleapis.com/youtube/v3"
         const val UPLOAD_API = "https://www.googleapis.com/upload/youtube/v3"
         val JSON = "application/json; charset=UTF-8".toMediaType()
+        /** Matches the line Uploader writes into every description. */
+        val ORIGINAL_FILE = Regex("""(?m)^Original file: (.+)$""")
     }
 }
