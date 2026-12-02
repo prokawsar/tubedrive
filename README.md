@@ -9,6 +9,17 @@ Videos stored on YouTube don't count against the 15 GB of free Google storage. T
 - **Reliable background uploads.** Uploads resume where they stopped after a network drop, app close or reboot.
 - **You stay in control.** Choose which folders to back up, upload only on Wi-Fi or while charging, pause or remove any video, or share a video to TubeDrive from your gallery to upload it first.
 
+<p align="center">
+  <img src="docs/screenshots/welcome.png" width="240" alt="Welcome screen">
+  <img src="docs/screenshots/home-uploading.png" width="240" alt="Home screen while uploading">
+  <img src="docs/screenshots/home-caught-up.png" width="240" alt="Home screen when all videos are backed up">
+</p>
+<p align="center">
+  <img src="docs/screenshots/choose-folders.png" width="240" alt="Choosing which folders to back up">
+  <img src="docs/screenshots/notifications.png" width="240" alt="Upload notifications">
+  <img src="docs/screenshots/home-dark.png" width="240" alt="Home screen in dark theme">
+</p>
+
 > **Good to know before you start**
 > - YouTube re-compresses videos. You get a good watchable copy, **not the original file**, and GPS/EXIF data is lost. Don't delete originals you can't afford to lose.
 > - YouTube limits how many videos a channel can upload per day, and your Google project allows about 100 uploads a day. TubeDrive pauses when it hits a limit and continues automatically later.
