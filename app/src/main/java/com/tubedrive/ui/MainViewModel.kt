@@ -1,5 +1,6 @@
 package com.tubedrive.ui
 
+import android.util.Log
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -119,6 +120,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResume() {
         refreshPermissions()
+        refreshChannelIndex(force = false)
+    }
+
+    /**
+     * Learns which videos are already on the channel and marks them backed up. Runs on app open too, not only
+     * before uploads, so the list is right even while uploads are paused by a daily limit.
+     */
+    private fun refreshChannelIndex(force: Boolean) {
+        if (!g.credentials.isSignedIn) return
+        viewModelScope.launch {
+            runCatching { g.channelIndex.refresh(force) }
+                .onFailure { Log.w("UploadWorker", "Couldn't read the channel's videos", it) }
+        }
     }
 
     fun refreshPermissions() {
@@ -197,6 +211,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _signIn.value = SignInState.Done
                 checkChannelNow()
+                refreshChannelIndex(force = true)
                 g.settings.setAccountIssue(null)
                 resync(replaceUpload = false)
             } catch (e: CancellationException) {

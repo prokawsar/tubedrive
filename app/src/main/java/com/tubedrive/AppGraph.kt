@@ -8,6 +8,7 @@ import com.tubedrive.data.db.AppDatabase
 import com.tubedrive.data.media.MediaScanner
 import com.tubedrive.data.settings.SettingsStore
 import com.tubedrive.data.share.ShareImporter
+import com.tubedrive.data.youtube.ChannelIndex
 import com.tubedrive.data.youtube.Uploader
 import com.tubedrive.data.youtube.YouTubeApi
 import okhttp3.OkHttpClient
@@ -31,6 +32,7 @@ class AppGraph private constructor(context: Context) {
     val youtube = YouTubeApi(http, oauth, context.contentResolver)
     val scanner = MediaScanner(context, dao, settings)
     val uploader = Uploader(context, dao, youtube)
+    val channelIndex = ChannelIndex(youtube, dao, settings)
     val shares = ShareImporter(context, dao, scanner)
 
     companion object {

@@ -192,14 +192,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      * uploading is held back rather than risk uploading everything twice.
      */
     private suspend fun refreshYouTubeIndex(g: AppGraph, indexedAt: Long): Result? {
-        val now = System.currentTimeMillis()
-        if (indexedAt != 0L && now - indexedAt < INDEX_MAX_AGE_MS) return null
         return try {
-            val uploads = g.youtube.listTubeDriveUploads()
-            g.dao.replaceYouTubeUploads(uploads)
-            g.settings.setYouTubeIndexedAt(now)
-            val marked = g.dao.markAlreadyOnYouTube()
-            Log.i(TAG, "Channel has ${uploads.size} TubeDrive videos; $marked queued ones were already there")
+            g.channelIndex.refresh()
             null
         } catch (e: CancellationException) {
             throw e
@@ -250,8 +244,6 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private companion object {
         const val TAG = "UploadWorker"
-        /** Re-read the channel's uploads at most once a day (also catches uploads from another phone). */
-        const val INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000L
         /** Guards against two upload runs in the same process uploading the same item. */
         val processLock = Mutex()
     }
