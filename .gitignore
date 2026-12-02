@@ -11,3 +11,4 @@
 *.keystore
 *.jks
 client_secret*.json
+keystore.properties
